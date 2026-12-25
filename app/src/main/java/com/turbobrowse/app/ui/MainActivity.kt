@@ -156,7 +156,9 @@ class MainActivity : AppCompatActivity() {
             ): Boolean {
                 val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
                 val currentHost = wv.url?.let { Uri.parse(it).host?.lowercase() }
-                val tempWebView = WebView(this@MainActivity)
+                val tempWebView = WebView(this@MainActivity).apply {
+                    settings.javaScriptEnabled = true
+                }
                 tempWebView.webViewClient = object : WebViewClient() {
                     override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
                         val targetUrl = req?.url?.toString()
@@ -186,6 +188,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (!url.isNullOrBlank()) {
                     binding.tvSiteIcon.text = if (url.startsWith("https://")) "🔒" else "🌐"
+                    if (!binding.etUrl.hasFocus()) {
+                        binding.etUrl.setText(url)
+                    }
                 }
             }
 
@@ -288,6 +293,12 @@ class MainActivity : AppCompatActivity() {
             } else false
         }
 
+        binding.btnClearUrl.setOnClickListener {
+            binding.etUrl.setText("")
+            binding.etUrl.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(binding.etUrl, InputMethodManager.SHOW_IMPLICIT)
+        }
         binding.btnGo.setOnClickListener { submitAddressBar() }
         binding.btnHome.setOnClickListener { loadUrlOrSearch(HOME_URL) }
         binding.btnTabs.setOnClickListener { showTabsDialog() }

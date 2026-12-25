@@ -65,6 +65,16 @@
                 android:textSize="14sp" />
 
             <TextView
+                android:id="@+id/btnClearUrl"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="✕"
+                android:textColor="@color/text_secondary"
+                android:textSize="13sp" />
+
+            <TextView
                 android:id="@+id/btnGo"
                 android:layout_width="30dp"
                 android:layout_height="30dp"
