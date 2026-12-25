@@ -161,4 +161,15 @@
         android:textColor="@color/text_primary"
         android:textSize="15sp" />
 
+    <TextView
+        android:id="@+id/menuCheckUpdate"
+        android:layout_width="match_parent"
+        android:layout_height="46dp"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:paddingHorizontal="18dp"
+        android:text="🔄   Check for updates"
+        android:textColor="@color/accent_cyan"
+        android:textSize="15sp" />
+
 </LinearLayout>

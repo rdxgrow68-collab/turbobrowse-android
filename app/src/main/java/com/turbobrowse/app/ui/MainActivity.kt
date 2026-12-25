@@ -37,6 +37,7 @@ import com.turbobrowse.app.databinding.PopupChromeMenuBinding
 import com.turbobrowse.app.downloader.DownloadStatus
 import com.turbobrowse.app.downloader.DownloadTask
 import com.turbobrowse.app.downloader.TurboDownloadManager
+import com.turbobrowse.app.updater.AppUpdater
 import kotlinx.coroutines.launch
 
 class MainActivity : AppCompatActivity() {
@@ -72,6 +73,7 @@ class MainActivity : AppCompatActivity() {
         setupWebView()
         setupControls()
         observeDownloads()
+        AppUpdater.checkForUpdate(this, manual = false)
 
         val incomingUrl = intent?.dataString
         if (!incomingUrl.isNullOrBlank()) {
@@ -375,6 +377,10 @@ class MainActivity : AppCompatActivity() {
             binding.webView.clearHistory()
             CookieManager.getInstance().removeAllCookies(null)
             Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
+        }
+        menuBinding.menuCheckUpdate.setOnClickListener {
+            popup.dismiss()
+            AppUpdater.checkForUpdate(this, manual = true)
         }
 
         popup.showAsDropDown(binding.btnMenu, -20, 8)
