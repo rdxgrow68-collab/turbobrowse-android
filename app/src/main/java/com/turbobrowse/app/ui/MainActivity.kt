@@ -126,6 +126,9 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = false
+            }
             userAgentString = userAgentString.replace("; wv)", ")")
             mobileUserAgent = userAgentString
         }
@@ -232,11 +235,17 @@ class MainActivity : AppCompatActivity() {
             ) {
                 super.onReceivedError(view, request, error)
                 if (request?.isForMainFrame == true) {
-                    Toast.makeText(
-                        this@MainActivity,
-                        "Load error: ${error?.description ?: "Check connection"}",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    val failUrl = request.url?.toString() ?: ""
+                    val desc = error?.description?.toString() ?: "Connection failed"
+                    val html = """
+                        <html><body style="background:#121212;color:#E8EAED;font-family:sans-serif;padding:28px;text-align:center;">
+                        <h3 style="color:#F28B82;">Page could not load</h3>
+                        <p style="color:#9AA0A6;font-size:13px;word-break:break-all;">$failUrl</p>
+                        <p style="background:#202124;padding:12px;border-radius:10px;font-size:14px;">Error: $desc</p>
+                        <button onclick="location.reload()" style="background:#8AB4F8;color:#121212;border:none;padding:12px 24px;border-radius:20px;font-weight:bold;font-size:14px;margin-top:10px;">Retry</button>
+                        </body></html>
+                    """.trimIndent()
+                    view?.loadDataWithBaseURL(failUrl, html, "text/html", "UTF-8", failUrl)
                 }
             }
         }
@@ -548,7 +557,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadUrlOrSearch(raw: String) {
-        val trimmed = raw.trim()
+        val trimmed = raw.replace("\n", "").replace("\r", "").trim()
         if (trimmed.isEmpty()) return
         val target = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
