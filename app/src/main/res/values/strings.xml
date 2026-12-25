@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">TurboBrowse</string>
+    <string name="url_hint">Search Google or enter URL…</string>
+    <string name="fast_download_detected">⚡ Video / File Ready — 16x Download</string>
+    <string name="downloads_title">Turbo Downloads (16x Engine)</string>
+    <string name="add_url_hint">Paste video or file URL…</string>
+</resources>

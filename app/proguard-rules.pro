@@ -1,0 +1,1 @@
+# TurboBrowse Proguard Rules
