@@ -39,8 +39,33 @@ object AdBlocker {
         "quantserve.com",
         "moatads.com",
         "amazon-adsystem.com",
-        "media.net"
+        "media.net",
+        "monetag.com",
+        "alwingulla.com",
+        "acscdn.com",
+        "adsterra.com",
+        "highperformanceformat.com"
     )
+
+    // Stealth JS injected into pages so adblock-detectors on link shorteners think ads loaded normally
+    const val STEALTH_JS = """
+        (function() {
+            try {
+                window.canRunAds = true;
+                window.isAdBlockActive = false;
+                window.adBlockEnabled = false;
+                window.adblock = false;
+                window.hasAdblock = false;
+                if (!window.adsbygoogle) {
+                    window.adsbygoogle = { loaded: true, push: function(){} };
+                }
+                // Keep bait elements non-zero height so offsetHeight checks pass
+                var style = document.createElement('style');
+                style.textContent = '.adsbox, .ad-banner, .pub_300x250 { min-height: 1px !important; opacity: 0.01 !important; pointer-events: none !important; }';
+                (document.head || document.documentElement).appendChild(style);
+            } catch(e) {}
+        })();
+    """
 
     fun isAdRequest(url: String): Boolean {
         val host = Uri.parse(url).host?.lowercase() ?: return false
@@ -54,11 +79,28 @@ object AdBlocker {
         return false
     }
 
-    fun emptyResponse(): WebResourceResponse {
-        return WebResourceResponse(
-            "text/plain",
-            "utf-8",
-            ByteArrayInputStream(ByteArray(0))
-        )
+    fun isSpamPopupDomain(url: String, currentPageHost: String?): Boolean {
+        val host = Uri.parse(url).host?.lowercase() ?: return false
+        if (currentPageHost != null && (host == currentPageHost || host.endsWith(".$currentPageHost"))) {
+            return false
+        }
+        return isAdRequest(url)
+    }
+
+    fun stealthResponse(url: String): WebResourceResponse {
+        val cleanPath = url.substringBefore('?').lowercase()
+        return if (cleanPath.endsWith(".js") || cleanPath.contains("ad") || cleanPath.contains("script")) {
+            WebResourceResponse(
+                "application/javascript",
+                "utf-8",
+                ByteArrayInputStream("/* ok */".toByteArray())
+            )
+        } else {
+            WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
     }
 }
