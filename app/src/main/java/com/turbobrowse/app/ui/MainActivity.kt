@@ -57,6 +57,8 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val HOME_URL = "https://www.google.com"
+        private const val CHROME_MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private val MEDIA_EXTENSIONS = listOf(
             ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
             ".mp3", ".m4a", ".zip", ".rar", ".apk", ".pdf"
@@ -116,9 +118,12 @@ class MainActivity : AppCompatActivity() {
         wv.settings.apply {
             javaScriptEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
-            setSupportMultipleWindows(true)
+            setSupportMultipleWindows(false)
             domStorageEnabled = true
             databaseEnabled = true
+            allowFileAccess = true
+            allowContentAccess = true
+            loadsImagesAutomatically = true
             cacheMode = WebSettings.LOAD_DEFAULT
             useWideViewPort = true
             loadWithOverviewMode = true
@@ -129,8 +134,8 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = false
             }
-            userAgentString = userAgentString.replace("; wv)", ")")
-            mobileUserAgent = userAgentString
+            userAgentString = CHROME_MOBILE_UA
+            mobileUserAgent = CHROME_MOBILE_UA
         }
 
         CookieManager.getInstance().apply {
@@ -147,44 +152,16 @@ class MainActivity : AppCompatActivity() {
                     binding.pageProgress.visibility = View.GONE
                 }
             }
-
-            override fun onCreateWindow(
-                view: WebView?,
-                isDialog: Boolean,
-                isUserGesture: Boolean,
-                resultMsg: Message?
-            ): Boolean {
-                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-                val currentHost = wv.url?.let { Uri.parse(it).host?.lowercase() }
-                val tempWebView = WebView(this@MainActivity).apply {
-                    settings.javaScriptEnabled = true
-                }
-                tempWebView.webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
-                        val targetUrl = req?.url?.toString()
-                        if (!targetUrl.isNullOrBlank() && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
-                            if (stealthAdBlockEnabled && AdBlocker.isSpamPopupDomain(targetUrl, currentHost)) {
-                                // Silently block spam ad popup without leaving the page
-                                tempWebView.destroy()
-                                return true
-                            }
-                            wv.loadUrl(targetUrl)
-                        }
-                        tempWebView.destroy()
-                        return true
-                    }
-                }
-                transport.webView = tempWebView
-                resultMsg.sendToTarget()
-                return true
-            }
         }
 
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (stealthAdBlockEnabled) {
+                if (stealthAdBlockEnabled && !url.isNullOrBlank()) {
                     view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                        view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
+                    }
                 }
                 if (!url.isNullOrBlank()) {
                     binding.tvSiteIcon.text = if (url.startsWith("https://")) "🔒" else "🌐"
@@ -211,8 +188,12 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
-                if (stealthAdBlockEnabled) {
+                CookieManager.getInstance().flush()
+                if (stealthAdBlockEnabled && !url.isNullOrBlank()) {
                     view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                        view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
+                    }
                 }
                 if (!url.isNullOrBlank()) {
                     binding.etUrl.setText(url)
@@ -224,6 +205,18 @@ class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
+                if (url.startsWith("intent://")) {
+                    runCatching {
+                        val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
+                        val fallback = intent.getStringExtra("browser_fallback_url")
+                        if (!fallback.isNullOrBlank()) {
+                            view?.loadUrl(fallback)
+                        } else {
+                            startActivity(intent)
+                        }
+                    }
+                    return true
+                }
                 if (!url.startsWith("http://") && !url.startsWith("https://")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                     return true
