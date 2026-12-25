@@ -66,7 +66,7 @@ object AdBlocker {
         })();
     """
 
-    // YouTube Ad-Blocker & Auto-Skipper JS (blocks pre-roll/mid-roll/banner ads on m.youtube.com)
+    // YouTube Ad-Blocker, Auto-Skipper & Floating Corner Miniplayer JS
     const val YOUTUBE_ADBLOCK_JS = """
         (function() {
             if (window.__tbYtAdBlock) return;
@@ -84,8 +84,11 @@ object AdBlocker {
                     '.ytp-ad-overlay-container',
                     '.ytp-ad-image-overlay',
                     'ytm-mealbar-promo-renderer',
+                    'ytm-upsell-dialog-renderer',
+                    '.ytm-autonav-bar',
                     '.ad-interrupting .video-ads'
-                ].join(',') + '{ display: none !important; }';
+                ].join(',') + '{ display: none !important; }' +
+                '.tb-miniplayer { position: fixed !important; bottom: 16px !important; right: 12px !important; width: 176px !important; height: 99px !important; z-index: 999999 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 8px 28px rgba(0,0,0,0.85) !important; border: 1.5px solid #3C4043 !important; background: #000 !important; }';
                 (document.head || document.documentElement).appendChild(style);
 
                 // Strip adPlacements & playerAds from YouTube player JSON responses
@@ -99,6 +102,18 @@ object AdBlocker {
                     }
                     return data;
                 };
+
+                // Floating Miniplayer when scrolling down on watch page
+                window.addEventListener('scroll', function() {
+                    var player = document.querySelector('#player-container-id, #movie_player');
+                    var video = document.querySelector('video');
+                    if (!player || !video) return;
+                    if (location.pathname.indexOf('/watch') === 0 && window.scrollY > 260 && !video.paused) {
+                        player.classList.add('tb-miniplayer');
+                    } else {
+                        player.classList.remove('tb-miniplayer');
+                    }
+                }, { passive: true });
 
                 // Fast-forward & auto-skip any video ad that still appears
                 setInterval(function() {

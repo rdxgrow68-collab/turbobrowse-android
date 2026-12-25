@@ -2,16 +2,20 @@ package com.turbobrowse.app.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.os.Message
+import android.text.Editable
+import android.text.TextWatcher
+import android.util.Rational
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -19,6 +23,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.PopupWindow
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -27,6 +32,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.turbobrowse.app.R
@@ -39,17 +45,21 @@ import com.turbobrowse.app.downloader.DownloadTask
 import com.turbobrowse.app.downloader.TurboDownloadManager
 import com.turbobrowse.app.updater.AppUpdater
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityMainBinding
     private var stealthAdBlockEnabled = true
     private var desktopSiteEnabled = false
-    private var mobileUserAgent: String = ""
     private var lastSniffedMediaUrl: String? = null
 
-    private val tabs = mutableListOf(HOME_URL)
+    private val tabs = mutableListOf<BrowserTab>()
     private var activeTabIndex = 0
+    private lateinit var tabsAdapter: TabsAdapter
+
+    private val historyList = mutableListOf<Pair<String, String>>() // title, url
+    private val bookmarksList = mutableListOf<Pair<String, String>>()
 
     private var downloadsAdapter: DownloadsAdapter? = null
     private var downloadsSheetBinding: BottomSheetDownloadsBinding? = null
@@ -59,11 +69,16 @@ class MainActivity : AppCompatActivity() {
         private const val HOME_URL = "https://www.google.com"
         private const val CHROME_MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+        private const val CHROME_DESKTOP_UA =
+            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         private val MEDIA_EXTENSIONS = listOf(
             ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v",
             ".mp3", ".m4a", ".zip", ".rar", ".apk", ".pdf"
         )
     }
+
+    private val currentWebView: WebView
+        get() = tabs[activeTabIndex].webView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,26 +87,45 @@ class MainActivity : AppCompatActivity() {
 
         TurboDownloadManager.init(this)
         requestPermissionsIfNeeded()
-        setupWebView()
+        setupTabSwitcher()
         setupControls()
         observeDownloads()
         AppUpdater.checkForUpdate(this, manual = false)
 
         val incomingUrl = intent?.dataString
-        if (!incomingUrl.isNullOrBlank()) {
-            tabs[0] = incomingUrl
-        }
-        loadUrlOrSearch(tabs[0])
+        createNewTab(incomingUrl ?: HOME_URL, isIncognito = false)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (binding.webView.canGoBack()) {
-                    binding.webView.goBack()
+                if (binding.tabSwitcher.tabSwitcherOverlay.visibility == View.VISIBLE) {
+                    closeTabSwitcher()
+                } else if (tabs.isNotEmpty() && currentWebView.canGoBack()) {
+                    currentWebView.goBack()
                 } else {
                     finish()
                 }
             }
         })
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && tabs.isNotEmpty()) {
+            val url = tabs[activeTabIndex].url
+            if (url.contains("youtube.com/watch")) {
+                runCatching {
+                    val params = PictureInPictureParams.Builder()
+                        .setAspectRatio(Rational(16, 9))
+                        .build()
+                    enterPictureInPictureMode(params)
+                }
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode)
+        binding.topBar.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
     }
 
     private fun requestPermissionsIfNeeded() {
@@ -112,19 +146,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val wv = binding.webView
+    private fun createConfiguredWebView(isIncognito: Boolean): WebView {
+        val wv = WebView(this)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.settings.apply {
             javaScriptEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             setSupportMultipleWindows(false)
-            domStorageEnabled = true
-            databaseEnabled = true
+            domStorageEnabled = !isIncognito
+            databaseEnabled = !isIncognito
             allowFileAccess = true
             allowContentAccess = true
             loadsImagesAutomatically = true
-            cacheMode = WebSettings.LOAD_DEFAULT
+            cacheMode = if (isIncognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
             useWideViewPort = true
             loadWithOverviewMode = true
             builtInZoomControls = true
@@ -134,22 +172,30 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = false
             }
-            userAgentString = CHROME_MOBILE_UA
-            mobileUserAgent = CHROME_MOBILE_UA
+            userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else CHROME_MOBILE_UA
         }
 
         CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(wv, true)
+            setAcceptCookie(!isIncognito)
+            setAcceptThirdPartyCookies(wv, !isIncognito)
         }
 
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                if (tabs.getOrNull(activeTabIndex)?.webView != view) return
                 if (newProgress in 1..99) {
                     binding.pageProgress.visibility = View.VISIBLE
                     binding.pageProgress.progress = newProgress
                 } else {
                     binding.pageProgress.visibility = View.GONE
+                }
+            }
+
+            override fun onReceivedTitle(view: WebView?, title: String?) {
+                super.onReceivedTitle(view, title)
+                val tab = tabs.firstOrNull { it.webView == view } ?: return
+                if (!title.isNullOrBlank()) {
+                    tab.title = title
                 }
             }
         }
@@ -163,10 +209,14 @@ class MainActivity : AppCompatActivity() {
                         view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
                     }
                 }
-                if (!url.isNullOrBlank()) {
-                    binding.tvSiteIcon.text = if (url.startsWith("https://")) "🔒" else "🌐"
-                    if (!binding.etUrl.hasFocus()) {
-                        binding.etUrl.setText(url)
+                val tab = tabs.firstOrNull { it.webView == view }
+                if (!url.isNullOrBlank() && tab != null) {
+                    tab.url = url
+                    if (tabs.getOrNull(activeTabIndex) == tab) {
+                        binding.tvSiteIcon.text = if (tab.isIncognito) "🕵" else if (url.startsWith("https://")) "🔒" else "🌐"
+                        if (!binding.etUrl.hasFocus()) {
+                            binding.etUrl.setText(url)
+                        }
                     }
                 }
             }
@@ -179,8 +229,10 @@ class MainActivity : AppCompatActivity() {
                 val lower = url.substringBefore('?').lowercase()
                 if (MEDIA_EXTENSIONS.any { lower.endsWith(it) }) {
                     runOnUiThread {
-                        lastSniffedMediaUrl = url
-                        binding.btnSniffedDownload.visibility = View.VISIBLE
+                        if (tabs.getOrNull(activeTabIndex)?.webView == view) {
+                            lastSniffedMediaUrl = url
+                            binding.btnSniffedDownload.visibility = View.VISIBLE
+                        }
                     }
                 }
                 return super.shouldInterceptRequest(view, request)
@@ -195,10 +247,15 @@ class MainActivity : AppCompatActivity() {
                         view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
                     }
                 }
+                val tab = tabs.firstOrNull { it.webView == view } ?: return
                 if (!url.isNullOrBlank()) {
-                    binding.etUrl.setText(url)
-                    if (activeTabIndex in tabs.indices) {
-                        tabs[activeTabIndex] = url
+                    tab.url = url
+                    if (!tab.isIncognito && !url.startsWith("data:")) {
+                        historyList.add(0, Pair(tab.title.ifBlank { url }, url))
+                        if (historyList.size > 100) historyList.removeLast()
+                    }
+                    if (tabs.getOrNull(activeTabIndex) == tab && !binding.etUrl.hasFocus()) {
+                        binding.etUrl.setText(url)
                     }
                 }
             }
@@ -270,6 +327,117 @@ class MainActivity : AppCompatActivity() {
                 false
             }
         }
+
+        return wv
+    }
+
+    private fun createNewTab(url: String, isIncognito: Boolean) {
+        val wv = createConfiguredWebView(isIncognito)
+        val tab = BrowserTab(
+            id = UUID.randomUUID().toString(),
+            webView = wv,
+            url = url,
+            title = if (isIncognito) "Incognito" else "New tab",
+            isIncognito = isIncognito
+        )
+        tabs.add(tab)
+        switchToTab(tabs.lastIndex)
+        loadUrlOrSearch(url)
+    }
+
+    private fun switchToTab(index: Int) {
+        if (index !in tabs.indices) return
+        activeTabIndex = index
+        binding.webViewContainer.removeAllViews()
+        val tab = tabs[index]
+        binding.webViewContainer.addView(tab.webView)
+        binding.btnTabs.text = tabs.size.toString()
+        binding.tvSiteIcon.text = if (tab.isIncognito) "🕵" else if (tab.url.startsWith("https://")) "🔒" else "🌐"
+        binding.etUrl.setText(tab.url)
+        lastSniffedMediaUrl = null
+        binding.btnSniffedDownload.visibility = View.GONE
+    }
+
+    private fun captureTabThumbnail(tab: BrowserTab) {
+        runCatching {
+            val w = tab.webView.width
+            val h = tab.webView.height
+            if (w > 0 && h > 0) {
+                val bmp = Bitmap.createBitmap(w / 2, h / 2, Bitmap.Config.RGB_565)
+                val canvas = Canvas(bmp)
+                canvas.scale(0.5f, 0.5f)
+                tab.webView.draw(canvas)
+                tab.thumbnail = bmp
+            }
+        }
+    }
+
+    private fun setupTabSwitcher() {
+        tabsAdapter = TabsAdapter(
+            onSelectTab = { tab ->
+                val idx = tabs.indexOfFirst { it.id == tab.id }
+                if (idx != -1) {
+                    switchToTab(idx)
+                }
+                closeTabSwitcher()
+            },
+            onCloseTab = { tab ->
+                val idx = tabs.indexOfFirst { it.id == tab.id }
+                if (idx != -1) {
+                    tab.webView.destroy()
+                    tabs.removeAt(idx)
+                    if (tabs.isEmpty()) {
+                        createNewTab(HOME_URL, isIncognito = false)
+                        closeTabSwitcher()
+                    } else {
+                        val nextIdx = activeTabIndex.coerceAtMost(tabs.lastIndex)
+                        switchToTab(nextIdx)
+                        refreshTabGrid()
+                    }
+                }
+            }
+        )
+        binding.tabSwitcher.rvTabGrid.layoutManager = GridLayoutManager(this, 2)
+        binding.tabSwitcher.rvTabGrid.adapter = tabsAdapter
+
+        binding.tabSwitcher.btnSwitcherNewTab.setOnClickListener {
+            closeTabSwitcher()
+            createNewTab(HOME_URL, isIncognito = false)
+        }
+        binding.tabSwitcher.btnSwitcherDone.setOnClickListener { closeTabSwitcher() }
+        binding.tabSwitcher.btnSwitcherCloseAll.setOnClickListener {
+            tabs.forEach { it.webView.destroy() }
+            tabs.clear()
+            createNewTab(HOME_URL, isIncognito = false)
+            closeTabSwitcher()
+        }
+        binding.tabSwitcher.etSearchTabs.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                refreshTabGrid(s?.toString() ?: "")
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
+    private fun openTabSwitcher() {
+        tabs.getOrNull(activeTabIndex)?.let { captureTabThumbnail(it) }
+        binding.tabSwitcher.etSearchTabs.setText("")
+        refreshTabGrid()
+        binding.tabSwitcher.tabSwitcherOverlay.visibility = View.VISIBLE
+    }
+
+    private fun closeTabSwitcher() {
+        binding.tabSwitcher.tabSwitcherOverlay.visibility = View.GONE
+    }
+
+    private fun refreshTabGrid(query: String = "") {
+        val activeId = tabs.getOrNull(activeTabIndex)?.id ?: ""
+        binding.tabSwitcher.btnSwitcherDone.text = tabs.size.toString()
+        val filtered = if (query.isBlank()) tabs else tabs.filter {
+            it.title.contains(query, ignoreCase = true) || it.url.contains(query, ignoreCase = true)
+        }
+        tabsAdapter.submitList(filtered, activeId)
     }
 
     private fun setupControls() {
@@ -294,12 +462,12 @@ class MainActivity : AppCompatActivity() {
         }
         binding.btnGo.setOnClickListener { submitAddressBar() }
         binding.btnHome.setOnClickListener { loadUrlOrSearch(HOME_URL) }
-        binding.btnTabs.setOnClickListener { showTabsDialog() }
+        binding.btnTabs.setOnClickListener { openTabSwitcher() }
         binding.btnMenu.setOnClickListener { showChromeMenu() }
 
         binding.btnSniffedDownload.setOnClickListener {
             val url = lastSniffedMediaUrl ?: return@setOnClickListener
-            startTurboDownload(url, null, binding.webView.url, binding.webView.settings.userAgentString)
+            startTurboDownload(url, null, currentWebView.url, currentWebView.settings.userAgentString)
             binding.btnSniffedDownload.visibility = View.GONE
         }
     }
@@ -316,110 +484,153 @@ class MainActivity : AppCompatActivity() {
             elevation = 16f
         }
 
-        menuBinding.menuThreads.text = "⚡${TurboDownloadManager.defaultThreads}x"
-        menuBinding.menuStealthAdBlock.text = if (stealthAdBlockEnabled) "🛡   Stealth Ad-Block: ON" else "🛡   Stealth Ad-Block: OFF"
-        menuBinding.menuStealthAdBlock.setTextColor(
-            ContextCompat.getColor(this, if (stealthAdBlockEnabled) R.color.accent_green else R.color.text_secondary)
-        )
-        menuBinding.menuDesktopSite.text = if (desktopSiteEnabled) "🖥   Desktop site: ON ✓" else "🖥   Desktop site: OFF"
+        menuBinding.menuDesktopSite.text = if (desktopSiteEnabled) "🖥   Desktop site  ✓" else "🖥   Desktop site"
 
         menuBinding.menuBack.setOnClickListener {
             popup.dismiss()
-            if (binding.webView.canGoBack()) binding.webView.goBack()
+            if (currentWebView.canGoBack()) currentWebView.goBack()
         }
         menuBinding.menuForward.setOnClickListener {
             popup.dismiss()
-            if (binding.webView.canGoForward()) binding.webView.goForward()
+            if (currentWebView.canGoForward()) currentWebView.goForward()
         }
-        menuBinding.menuReload.setOnClickListener {
+        menuBinding.menuBookmark.setOnClickListener {
             popup.dismiss()
-            binding.webView.reload()
+            val tab = tabs[activeTabIndex]
+            bookmarksList.add(0, Pair(tab.title.ifBlank { tab.url }, tab.url))
+            Toast.makeText(this, "Bookmarked ★", Toast.LENGTH_SHORT).show()
         }
         menuBinding.menuQuickDownloads.setOnClickListener {
             popup.dismiss()
             showDownloadsSheet()
         }
-        menuBinding.menuThreads.setOnClickListener {
+        menuBinding.menuReload.setOnClickListener {
             popup.dismiss()
-            showThreadsDialog()
+            currentWebView.reload()
         }
         menuBinding.menuNewTab.setOnClickListener {
             popup.dismiss()
-            openNewTab(HOME_URL)
+            createNewTab(HOME_URL, isIncognito = false)
         }
-        menuBinding.menuPasteUrl.setOnClickListener {
+        menuBinding.menuIncognitoTab.setOnClickListener {
             popup.dismiss()
-            showAddDirectLinkDialog()
+            createNewTab(HOME_URL, isIncognito = true)
+        }
+        menuBinding.menuHistory.setOnClickListener {
+            popup.dismiss()
+            showListDialog("History", historyList)
+        }
+        menuBinding.menuClearData.setOnClickListener {
+            popup.dismiss()
+            currentWebView.clearCache(true)
+            currentWebView.clearHistory()
+            historyList.clear()
+            CookieManager.getInstance().removeAllCookies(null)
+            Toast.makeText(this, "Browsing data deleted", Toast.LENGTH_SHORT).show()
+        }
+        menuBinding.menuSiteControls.setOnClickListener {
+            popup.dismiss()
+            showSiteControlsDialog()
         }
         menuBinding.menuDownloads.setOnClickListener {
             popup.dismiss()
             showDownloadsSheet()
         }
-        menuBinding.menuStealthAdBlock.setOnClickListener {
-            stealthAdBlockEnabled = !stealthAdBlockEnabled
+        menuBinding.menuBookmarks.setOnClickListener {
             popup.dismiss()
-            Toast.makeText(
-                this,
-                if (stealthAdBlockEnabled) "Stealth Ad-Block ON (Undetectable)" else "Stealth Ad-Block OFF",
-                Toast.LENGTH_SHORT
-            ).show()
-            binding.webView.reload()
+            showListDialog("Bookmarks", bookmarksList)
         }
-        menuBinding.menuDesktopSite.setOnClickListener {
-            desktopSiteEnabled = !desktopSiteEnabled
-            binding.webView.settings.userAgentString = if (desktopSiteEnabled) {
-                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-            } else {
-                mobileUserAgent
-            }
+        menuBinding.menuPasteUrl.setOnClickListener {
             popup.dismiss()
-            binding.webView.reload()
+            showAddDirectLinkDialog()
         }
         menuBinding.menuShare.setOnClickListener {
             popup.dismiss()
-            val url = binding.webView.url ?: return@setOnClickListener
+            val url = currentWebView.url ?: return@setOnClickListener
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_TEXT, url)
             }
-            startActivity(Intent.createChooser(shareIntent, "Share link"))
+            startActivity(Intent.createChooser(shareIntent, "Share…"))
         }
-        menuBinding.menuClearData.setOnClickListener {
+        menuBinding.menuFindInPage.setOnClickListener {
             popup.dismiss()
-            binding.webView.clearCache(true)
-            binding.webView.clearHistory()
-            CookieManager.getInstance().removeAllCookies(null)
-            Toast.makeText(this, "Browsing data cleared", Toast.LENGTH_SHORT).show()
+            showFindInPageDialog()
         }
-        menuBinding.menuCheckUpdate.setOnClickListener {
+        menuBinding.menuDesktopSite.setOnClickListener {
+            desktopSiteEnabled = !desktopSiteEnabled
+            currentWebView.settings.userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else CHROME_MOBILE_UA
             popup.dismiss()
-            AppUpdater.checkForUpdate(this, manual = true)
+            currentWebView.reload()
+        }
+        menuBinding.menuSettings.setOnClickListener {
+            popup.dismiss()
+            showSettingsDialog()
         }
 
         popup.showAsDropDown(binding.btnMenu, -20, 8)
     }
 
-    private fun openNewTab(url: String) {
-        tabs.add(url)
-        activeTabIndex = tabs.lastIndex
-        binding.btnTabs.text = tabs.size.toString()
-        loadUrlOrSearch(url)
+    private fun showSiteControlsDialog() {
+        val status = if (stealthAdBlockEnabled) "ON (Stealth + YouTube AdBlock)" else "OFF"
+        AlertDialog.Builder(this)
+            .setTitle("Site controls")
+            .setMessage("Stealth Ad-Blocker is currently $status.\n\nTip: If any link shortener asks to disable adblock, toggle it OFF here.")
+            .setPositiveButton(if (stealthAdBlockEnabled) "Turn OFF" else "Turn ON") { _, _ ->
+                stealthAdBlockEnabled = !stealthAdBlockEnabled
+                currentWebView.reload()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
-    private fun showTabsDialog() {
-        val labels = tabs.mapIndexed { index, url ->
-            val clean = url.removePrefix("https://").removePrefix("http://").take(38)
-            if (index == activeTabIndex) "● Tab ${index + 1}: $clean" else "Tab ${index + 1}: $clean"
-        }.toTypedArray()
-
+    private fun showSettingsDialog() {
+        val options = arrayOf(
+            "Download Speed: ${TurboDownloadManager.defaultThreads} Threads (Change)",
+            "Stealth Ad-Block: ${if (stealthAdBlockEnabled) "ON" else "OFF"} (Toggle)",
+            "Check for updates"
+        )
         AlertDialog.Builder(this)
-            .setTitle("Tabs (${tabs.size})")
-            .setItems(labels) { _, which ->
-                activeTabIndex = which
-                loadUrlOrSearch(tabs[which])
+            .setTitle("Settings")
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> showThreadsDialog()
+                    1 -> {
+                        stealthAdBlockEnabled = !stealthAdBlockEnabled
+                        currentWebView.reload()
+                    }
+                    2 -> AppUpdater.checkForUpdate(this, manual = true)
+                }
             }
-            .setPositiveButton("+ New Tab") { _, _ -> openNewTab(HOME_URL) }
+            .show()
+    }
+
+    private fun showListDialog(title: String, items: List<Pair<String, String>>) {
+        if (items.isEmpty()) {
+            Toast.makeText(this, "No $title yet", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val labels = items.map { "${it.first}\n${it.second}" }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle(title)
+            .setItems(labels) { _, which -> loadUrlOrSearch(items[which].second) }
             .setNegativeButton("Close", null)
+            .show()
+    }
+
+    private fun showFindInPageDialog() {
+        val input = EditText(this).apply {
+            hint = "Find in page…"
+            setSingleLine(true)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Find in page")
+            .setView(input)
+            .setPositiveButton("Find") { _, _ ->
+                val q = input.text.toString()
+                if (q.isNotBlank()) currentWebView.findAllAsync(q)
+            }
+            .setNegativeButton("Clear") { _, _ -> currentWebView.clearMatches() }
             .show()
     }
 
@@ -528,7 +739,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("⚡ Fast Download") { _, _ ->
                 val url = input.text.toString().trim()
                 if (url.startsWith("http://") || url.startsWith("https://")) {
-                    startTurboDownload(url, null, null, binding.webView.settings.userAgentString)
+                    startTurboDownload(url, null, null, currentWebView.settings.userAgentString)
                     showDownloadsSheet()
                 } else {
                     Toast.makeText(this, "Enter a valid http/https URL", Toast.LENGTH_SHORT).show()
@@ -568,6 +779,6 @@ class MainActivity : AppCompatActivity() {
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
             else -> "https://www.google.com/search?q=${Uri.encode(trimmed)}"
         }
-        binding.webView.loadUrl(target)
+        currentWebView.loadUrl(target)
     }
 }

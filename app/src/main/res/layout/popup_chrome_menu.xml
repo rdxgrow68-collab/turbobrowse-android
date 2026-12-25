@@ -1,175 +1,235 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="270dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_chrome_menu"
-    android:elevation="12dp"
-    android:orientation="vertical"
-    android:paddingVertical="8dp">
+    android:elevation="12dp">
 
-    <!-- Top Quick Action Row (Chrome style) -->
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="48dp"
-        android:gravity="center"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp">
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingVertical="6dp">
+
+        <!-- Top Quick Action Row (Exact Chrome Icons) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="8dp">
+
+            <TextView
+                android:id="@+id/menuBack"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="←"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp" />
+
+            <TextView
+                android:id="@+id/menuForward"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="→"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp" />
+
+            <TextView
+                android:id="@+id/menuBookmark"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="☆"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp" />
+
+            <TextView
+                android:id="@+id/menuQuickDownloads"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="⬇"
+                android:textColor="@color/text_primary"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/menuReload"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:gravity="center"
+                android:text="↻"
+                android:textColor="@color/text_primary"
+                android:textSize="20sp" />
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="3dp"
+            android:background="@color/border_subtle" />
 
         <TextView
-            android:id="@+id/menuBack"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="←"
+            android:id="@+id/menuNewTab"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="⊞   New tab"
             android:textColor="@color/text_primary"
-            android:textSize="20sp" />
+            android:textSize="15sp" />
 
         <TextView
-            android:id="@+id/menuForward"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="→"
+            android:id="@+id/menuIncognitoTab"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="🕵   New Incognito tab"
             android:textColor="@color/text_primary"
-            android:textSize="20sp" />
+            android:textSize="15sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="3dp"
+            android:background="@color/border_subtle" />
 
         <TextView
-            android:id="@+id/menuThreads"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1.1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="⚡16x"
+            android:id="@+id/menuHistory"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="🕒   History"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuClearData"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="🗑   Delete browsing data"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuSiteControls"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="⚙   Site controls"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="3dp"
+            android:background="@color/border_subtle" />
+
+        <TextView
+            android:id="@+id/menuDownloads"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="✓   Downloads"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuBookmarks"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="★   Bookmarks"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuPasteUrl"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="⚡   Paste &amp; Download URL"
             android:textColor="@color/accent_cyan"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="15sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginVertical="3dp"
+            android:background="@color/border_subtle" />
 
         <TextView
-            android:id="@+id/menuQuickDownloads"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="⬇"
+            android:id="@+id/menuShare"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="↗   Share…"
             android:textColor="@color/text_primary"
-            android:textSize="18sp" />
+            android:textSize="15sp" />
 
         <TextView
-            android:id="@+id/menuReload"
-            android:layout_width="0dp"
-            android:layout_height="40dp"
-            android:layout_weight="1"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            android:gravity="center"
-            android:text="↻"
+            android:id="@+id/menuFindInPage"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="🔍   Find in page"
             android:textColor="@color/text_primary"
-            android:textSize="20sp" />
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuDesktopSite"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="🖥   Desktop site"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
+        <TextView
+            android:id="@+id/menuSettings"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="⚙   Settings (16x &amp; Updates)"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
     </LinearLayout>
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginVertical="4dp"
-        android:background="@color/border_subtle" />
-
-    <TextView
-        android:id="@+id/menuNewTab"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="＋   New tab"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuPasteUrl"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="⚡   Paste &amp; Download URL"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuDownloads"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="⬇   Downloads"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <View
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:layout_marginVertical="4dp"
-        android:background="@color/border_subtle" />
-
-    <TextView
-        android:id="@+id/menuStealthAdBlock"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="🛡   Stealth Ad-Block: ON"
-        android:textColor="@color/accent_green"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuDesktopSite"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="🖥   Desktop site: OFF"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuShare"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="↗   Share…"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuClearData"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="🗑   Clear browsing data"
-        android:textColor="@color/text_primary"
-        android:textSize="15sp" />
-
-    <TextView
-        android:id="@+id/menuCheckUpdate"
-        android:layout_width="match_parent"
-        android:layout_height="46dp"
-        android:background="?attr/selectableItemBackground"
-        android:gravity="center_vertical"
-        android:paddingHorizontal="18dp"
-        android:text="🔄   Check for updates"
-        android:textColor="@color/accent_cyan"
-        android:textSize="15sp" />
-
-</LinearLayout>
+</ScrollView>
