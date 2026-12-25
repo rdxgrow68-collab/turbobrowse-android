@@ -34,17 +34,16 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.turbobrowse.app.R
 import com.turbobrowse.app.browser.AdBlocker
 import com.turbobrowse.app.databinding.ActivityMainBinding
-import com.turbobrowse.app.databinding.BottomSheetDownloadsBinding
 import com.turbobrowse.app.databinding.PopupChromeMenuBinding
 import com.turbobrowse.app.downloader.DownloadStatus
 import com.turbobrowse.app.downloader.DownloadTask
 import com.turbobrowse.app.downloader.TurboDownloadManager
 import com.turbobrowse.app.updater.AppUpdater
 import kotlinx.coroutines.launch
+import java.util.Locale
 import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
@@ -61,8 +60,8 @@ class MainActivity : AppCompatActivity() {
     private val historyList = mutableListOf<Pair<String, String>>() // title, url
     private val bookmarksList = mutableListOf<Pair<String, String>>()
 
-    private var downloadsAdapter: DownloadsAdapter? = null
-    private var downloadsSheetBinding: BottomSheetDownloadsBinding? = null
+    private lateinit var downloadsAdapter: DownloadsAdapter
+    private lateinit var historyAdapter: HistoryAdapter
     private var activeDownloadFilter = "ALL"
 
     companion object {
@@ -88,6 +87,8 @@ class MainActivity : AppCompatActivity() {
         TurboDownloadManager.init(this)
         requestPermissionsIfNeeded()
         setupTabSwitcher()
+        setupHistoryScreen()
+        setupDownloadsScreen()
         setupControls()
         observeDownloads()
         AppUpdater.checkForUpdate(this, manual = false)
@@ -97,12 +98,14 @@ class MainActivity : AppCompatActivity() {
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (binding.tabSwitcher.tabSwitcherOverlay.visibility == View.VISIBLE) {
-                    closeTabSwitcher()
-                } else if (tabs.isNotEmpty() && currentWebView.canGoBack()) {
-                    currentWebView.goBack()
-                } else {
-                    finish()
+                when {
+                    binding.tabSwitcher.tabSwitcherOverlay.visibility == View.VISIBLE -> closeTabSwitcher()
+                    binding.historyScreen.historyOverlay.visibility == View.VISIBLE ->
+                        binding.historyScreen.historyOverlay.visibility = View.GONE
+                    binding.downloadsScreen.downloadsOverlay.visibility == View.VISIBLE ->
+                        binding.downloadsScreen.downloadsOverlay.visibility = View.GONE
+                    tabs.isNotEmpty() && currentWebView.canGoBack() -> currentWebView.goBack()
+                    else -> finish()
                 }
             }
         })
@@ -518,7 +521,7 @@ class MainActivity : AppCompatActivity() {
         }
         menuBinding.menuHistory.setOnClickListener {
             popup.dismiss()
-            showListDialog("History", historyList)
+            openHistoryScreen()
         }
         menuBinding.menuClearData.setOnClickListener {
             popup.dismiss()
@@ -646,36 +649,45 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun observeDownloads() {
-        lifecycleScope.launch {
-            TurboDownloadManager.tasks.collect { list ->
-                refreshDownloadsSheet(list)
+    private fun setupHistoryScreen() {
+        historyAdapter = HistoryAdapter(
+            onClickItem = { url ->
+                binding.historyScreen.historyOverlay.visibility = View.GONE
+                loadUrlOrSearch(url)
+            },
+            onRemoveItem = { pos ->
+                if (pos in historyList.indices) {
+                    historyList.removeAt(pos)
+                    refreshHistoryScreen()
+                }
             }
+        )
+        binding.historyScreen.rvHistory.layoutManager = LinearLayoutManager(this)
+        binding.historyScreen.rvHistory.adapter = historyAdapter
+        binding.historyScreen.btnCloseHistory.setOnClickListener {
+            binding.historyScreen.historyOverlay.visibility = View.GONE
+        }
+        binding.historyScreen.btnHistoryClearAll.setOnClickListener {
+            historyList.clear()
+            currentWebView.clearHistory()
+            refreshHistoryScreen()
+            Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun filterTasks(list: List<DownloadTask>): List<DownloadTask> {
-        return when (activeDownloadFilter) {
-            "VIDEOS" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".webm") || n.endsWith(".mov") || n.endsWith(".avi") } }
-            "AUDIO" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".mp3") || n.endsWith(".m4a") || n.endsWith(".wav") || n.endsWith(".aac") } }
-            "FILES" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".apk") || n.endsWith(".zip") || n.endsWith(".pdf") || n.endsWith(".rar") } }
-            else -> list
-        }
+    private fun openHistoryScreen() {
+        refreshHistoryScreen()
+        binding.historyScreen.historyOverlay.visibility = View.VISIBLE
     }
 
-    private fun refreshDownloadsSheet(list: List<DownloadTask>) {
-        val filtered = filterTasks(list)
-        downloadsAdapter?.submitList(filtered)
-        downloadsSheetBinding?.tvEmptyDownloads?.visibility =
-            if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    private fun refreshHistoryScreen() {
+        historyAdapter.submitList(historyList)
+        binding.historyScreen.tvHistoryEmpty.visibility =
+            if (historyList.isEmpty()) View.VISIBLE else View.GONE
     }
 
-    private fun showDownloadsSheet() {
-        val dialog = BottomSheetDialog(this)
-        val sheetBinding = BottomSheetDownloadsBinding.inflate(layoutInflater)
-        downloadsSheetBinding = sheetBinding
-
-        val adapter = DownloadsAdapter(
+    private fun setupDownloadsScreen() {
+        downloadsAdapter = DownloadsAdapter(
             onPauseResume = { task ->
                 if (task.status == DownloadStatus.DOWNLOADING || task.status == DownloadStatus.PROBING || task.status == DownloadStatus.QUEUED) {
                     TurboDownloadManager.pauseDownload(task.id)
@@ -687,38 +699,63 @@ class MainActivity : AppCompatActivity() {
                 TurboDownloadManager.deleteDownload(this, task.id)
             }
         )
-        downloadsAdapter = adapter
-        sheetBinding.rvDownloads.layoutManager = LinearLayoutManager(this)
-        sheetBinding.rvDownloads.adapter = adapter
-
-        fun updateChipStyles() {
-            val activeColor = ContextCompat.getColor(this, R.color.accent_cyan)
-            val normalColor = ContextCompat.getColor(this, R.color.text_primary)
-            sheetBinding.chipAll.setTextColor(if (activeDownloadFilter == "ALL") activeColor else normalColor)
-            sheetBinding.chipVideos.setTextColor(if (activeDownloadFilter == "VIDEOS") activeColor else normalColor)
-            sheetBinding.chipAudio.setTextColor(if (activeDownloadFilter == "AUDIO") activeColor else normalColor)
-            sheetBinding.chipDocs.setTextColor(if (activeDownloadFilter == "FILES") activeColor else normalColor)
+        binding.downloadsScreen.rvDownloadsFull.layoutManager = LinearLayoutManager(this)
+        binding.downloadsScreen.rvDownloadsFull.adapter = downloadsAdapter
+        binding.downloadsScreen.btnCloseDownloads.setOnClickListener {
+            binding.downloadsScreen.downloadsOverlay.visibility = View.GONE
         }
-
-        sheetBinding.chipAll.setOnClickListener { activeDownloadFilter = "ALL"; updateChipStyles(); refreshDownloadsSheet(TurboDownloadManager.tasks.value) }
-        sheetBinding.chipVideos.setOnClickListener { activeDownloadFilter = "VIDEOS"; updateChipStyles(); refreshDownloadsSheet(TurboDownloadManager.tasks.value) }
-        sheetBinding.chipAudio.setOnClickListener { activeDownloadFilter = "AUDIO"; updateChipStyles(); refreshDownloadsSheet(TurboDownloadManager.tasks.value) }
-        sheetBinding.chipDocs.setOnClickListener { activeDownloadFilter = "FILES"; updateChipStyles(); refreshDownloadsSheet(TurboDownloadManager.tasks.value) }
-
-        updateChipStyles()
-        refreshDownloadsSheet(TurboDownloadManager.tasks.value)
-
-        sheetBinding.btnAddDirect.setOnClickListener {
-            dialog.dismiss()
+        binding.downloadsScreen.btnDownloadsAdd.setOnClickListener {
             showAddDirectLinkDialog()
         }
-
-        dialog.setOnDismissListener {
-            downloadsSheetBinding = null
-            downloadsAdapter = null
+        binding.downloadsScreen.btnDownloadsThreads.setOnClickListener {
+            showThreadsDialog()
         }
-        dialog.setContentView(sheetBinding.root)
-        dialog.show()
+        binding.downloadsScreen.chipAll.setOnClickListener { activeDownloadFilter = "ALL"; updateDownloadChips(); refreshDownloadsScreen(TurboDownloadManager.tasks.value) }
+        binding.downloadsScreen.chipVideos.setOnClickListener { activeDownloadFilter = "VIDEOS"; updateDownloadChips(); refreshDownloadsScreen(TurboDownloadManager.tasks.value) }
+        binding.downloadsScreen.chipAudio.setOnClickListener { activeDownloadFilter = "AUDIO"; updateDownloadChips(); refreshDownloadsScreen(TurboDownloadManager.tasks.value) }
+        binding.downloadsScreen.chipImages.setOnClickListener { activeDownloadFilter = "FILES"; updateDownloadChips(); refreshDownloadsScreen(TurboDownloadManager.tasks.value) }
+    }
+
+    private fun updateDownloadChips() {
+        val activeColor = ContextCompat.getColor(this, R.color.accent_cyan)
+        val normalColor = ContextCompat.getColor(this, R.color.text_primary)
+        binding.downloadsScreen.chipAll.setTextColor(if (activeDownloadFilter == "ALL") activeColor else normalColor)
+        binding.downloadsScreen.chipVideos.setTextColor(if (activeDownloadFilter == "VIDEOS") activeColor else normalColor)
+        binding.downloadsScreen.chipAudio.setTextColor(if (activeDownloadFilter == "AUDIO") activeColor else normalColor)
+        binding.downloadsScreen.chipImages.setTextColor(if (activeDownloadFilter == "FILES") activeColor else normalColor)
+    }
+
+    private fun observeDownloads() {
+        lifecycleScope.launch {
+            TurboDownloadManager.tasks.collect { list ->
+                refreshDownloadsScreen(list)
+            }
+        }
+    }
+
+    private fun filterTasks(list: List<DownloadTask>): List<DownloadTask> {
+        return when (activeDownloadFilter) {
+            "VIDEOS" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".mp4") || n.endsWith(".mkv") || n.endsWith(".webm") || n.endsWith(".mov") || n.endsWith(".avi") } }
+            "AUDIO" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".mp3") || n.endsWith(".m4a") || n.endsWith(".wav") || n.endsWith(".aac") } }
+            "FILES" -> list.filter { it.fileName.lowercase().let { n -> n.endsWith(".apk") || n.endsWith(".zip") || n.endsWith(".pdf") || n.endsWith(".rar") || n.endsWith(".png") || n.endsWith(".jpg") } }
+            else -> list
+        }
+    }
+
+    private fun refreshDownloadsScreen(list: List<DownloadTask>) {
+        val totalMb = list.sumOf { it.downloadedBytes } / (1024.0 * 1024.0)
+        binding.downloadsScreen.tvStorageUsed.text =
+            String.format(Locale.US, "Using %.2f MB • %d-Thread Turbo Engine", totalMb, TurboDownloadManager.defaultThreads)
+        val filtered = filterTasks(list)
+        downloadsAdapter.submitList(filtered)
+        binding.downloadsScreen.tvEmptyDownloadsFull.visibility =
+            if (filtered.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun showDownloadsSheet() {
+        updateDownloadChips()
+        refreshDownloadsScreen(TurboDownloadManager.tasks.value)
+        binding.downloadsScreen.downloadsOverlay.visibility = View.VISIBLE
     }
 
     private fun submitAddressBar() {
