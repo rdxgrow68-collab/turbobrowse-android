@@ -2,14 +2,17 @@ package com.turbobrowse.app.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Message
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.EditText
 import android.widget.Toast
@@ -92,6 +95,8 @@ class MainActivity : AppCompatActivity() {
         wv.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         wv.settings.apply {
             javaScriptEnabled = true
+            javaScriptCanOpenWindowsAutomatically = true
+            setSupportMultipleWindows(true)
             domStorageEnabled = true
             databaseEnabled = true
             cacheMode = WebSettings.LOAD_DEFAULT
@@ -101,6 +106,12 @@ class MainActivity : AppCompatActivity() {
             displayZoomControls = false
             mediaPlaybackRequiresUserGesture = false
             mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            userAgentString = userAgentString.replace("; wv)", ")")
+        }
+
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+            setAcceptThirdPartyCookies(wv, true)
         }
 
         wv.webChromeClient = object : WebChromeClient() {
@@ -111,6 +122,29 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     binding.pageProgress.visibility = View.GONE
                 }
+            }
+
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: Message?
+            ): Boolean {
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val tempWebView = WebView(this@MainActivity)
+                tempWebView.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(v: WebView?, req: WebResourceRequest?): Boolean {
+                        val targetUrl = req?.url?.toString()
+                        if (!targetUrl.isNullOrBlank() && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
+                            wv.loadUrl(targetUrl)
+                        }
+                        tempWebView.destroy()
+                        return true
+                    }
+                }
+                transport.webView = tempWebView
+                resultMsg.sendToTarget()
+                return true
             }
         }
 
@@ -147,6 +181,21 @@ class MainActivity : AppCompatActivity() {
                 binding.btnSniffedDownload.visibility = View.GONE
                 return false
             }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                error: WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                if (request?.isForMainFrame == true) {
+                    Toast.makeText(
+                        this@MainActivity,
+                        "Load error: ${error?.description ?: "Check connection"}",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
 
         // Intercept standard file downloads and route to 16-Thread Turbo Engine
@@ -177,13 +226,19 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupControls() {
         binding.etUrl.setOnEditorActionListener { _, actionId, event ->
-            if (actionId == EditorInfo.IME_ACTION_GO ||
+            val isAction = actionId == EditorInfo.IME_ACTION_GO ||
+                actionId == EditorInfo.IME_ACTION_SEARCH ||
+                actionId == EditorInfo.IME_ACTION_DONE ||
+                actionId == EditorInfo.IME_ACTION_NEXT ||
+                actionId == EditorInfo.IME_ACTION_SEND ||
                 (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            ) {
-                loadUrlOrSearch(binding.etUrl.text.toString())
+            if (isAction) {
+                submitAddressBar()
                 true
             } else false
         }
+
+        binding.btnGo.setOnClickListener { submitAddressBar() }
 
         binding.btnReload.setOnClickListener { binding.webView.reload() }
         binding.btnBack.setOnClickListener { if (binding.webView.canGoBack()) binding.webView.goBack() }
@@ -276,21 +331,34 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun submitAddressBar() {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(binding.etUrl.windowToken, 0)
+        binding.etUrl.clearFocus()
+        loadUrlOrSearch(binding.etUrl.text.toString())
+    }
+
     private fun showAddDirectLinkDialog() {
         val input = EditText(this).apply {
             hint = getString(com.turbobrowse.app.R.string.add_url_hint)
             setSingleLine(true)
         }
         AlertDialog.Builder(this)
-            .setTitle("⚡ ${TurboDownloadManager.defaultThreads}x Direct Download")
+            .setTitle("Paste URL")
             .setView(input)
-            .setPositiveButton("Download") { _, _ ->
+            .setPositiveButton("⚡ Fast Download") { _, _ ->
                 val url = input.text.toString().trim()
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     startTurboDownload(url, null, null, binding.webView.settings.userAgentString)
                     showDownloadsSheet()
                 } else {
                     Toast.makeText(this, "Enter a valid http/https URL", Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNeutralButton("🌐 Open in Browser") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty()) {
+                    loadUrlOrSearch(url)
                 }
             }
             .setNegativeButton("Cancel", null)
