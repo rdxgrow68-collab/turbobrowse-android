@@ -47,6 +47,51 @@ object AdBlocker {
         "highperformanceformat.com"
     )
 
+    // Makes WebView pass "Google Chrome only" client checks (window.chrome & userAgentData.brands)
+    const val CHROME_COMPAT_JS = """
+        (function() {
+            try {
+                if (!window.chrome) {
+                    window.chrome = { app: { isInstalled: false }, runtime: {} };
+                }
+                if (navigator.userAgentData && navigator.userAgentData.brands) {
+                    var origUAData = navigator.userAgentData;
+                    var fixedBrands = origUAData.brands.map(function(b) {
+                        return b.brand === 'Android WebView' ? { brand: 'Google Chrome', version: b.version } : b;
+                    });
+                    Object.defineProperty(navigator, 'userAgentData', {
+                        get: function() {
+                            return {
+                                brands: fixedBrands,
+                                mobile: origUAData.mobile,
+                                platform: origUAData.platform,
+                                getHighEntropyValues: function(hints) {
+                                    return origUAData.getHighEntropyValues(hints).then(function(res) {
+                                        if (res.brands) {
+                                            res.brands = res.brands.map(function(b) {
+                                                return b.brand === 'Android WebView' ? { brand: 'Google Chrome', version: b.version } : b;
+                                            });
+                                        }
+                                        if (res.fullVersionList) {
+                                            res.fullVersionList = res.fullVersionList.map(function(b) {
+                                                return b.brand === 'Android WebView' ? { brand: 'Google Chrome', version: b.version } : b;
+                                            });
+                                        }
+                                        return res;
+                                    });
+                                },
+                                toJSON: function() {
+                                    return { brands: fixedBrands, mobile: origUAData.mobile, platform: origUAData.platform };
+                                }
+                            };
+                        },
+                        configurable: true
+                    });
+                }
+            } catch(e) {}
+        })();
+    """
+
     // Stealth JS injected into pages so adblock-detectors on link shorteners think ads loaded normally
     const val STEALTH_JS = """
         (function() {

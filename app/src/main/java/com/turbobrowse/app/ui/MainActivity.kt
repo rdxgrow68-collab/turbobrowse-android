@@ -242,22 +242,25 @@ class MainActivity : AppCompatActivity() {
         wv.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                if (stealthAdBlockEnabled && !url.isNullOrBlank()) {
+                val tab = tabs.firstOrNull { it.webView == view }
+                if (!url.isNullOrBlank()) {
                     val isVerify = url.contains("recaptcha") || url.contains("challenges.cloudflare.com") || url.contains("hcaptcha.com")
                     if (!isVerify) {
-                        view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                        view?.evaluateJavascript(AdBlocker.CHROME_COMPAT_JS, null)
+                        if (stealthAdBlockEnabled) {
+                            view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                        }
                     }
-                    if (url.contains("youtube.com") || url.contains("youtu.be")) {
+                    if (stealthAdBlockEnabled && (url.contains("youtube.com") || url.contains("youtu.be"))) {
                         view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
                     }
-                }
-                val tab = tabs.firstOrNull { it.webView == view }
-                if (!url.isNullOrBlank() && tab != null) {
-                    tab.url = url
-                    if (tabs.getOrNull(activeTabIndex) == tab) {
-                        binding.tvSiteIcon.text = if (tab.isIncognito) "🕵" else if (url.startsWith("https://")) "🔒" else "🌐"
-                        if (!binding.etUrl.hasFocus()) {
-                            binding.etUrl.setText(url)
+                    if (tab != null) {
+                        tab.url = url
+                        if (tabs.getOrNull(activeTabIndex) == tab) {
+                            binding.tvSiteIcon.text = if (tab.isIncognito) "🕵" else if (url.startsWith("https://")) "🔒" else "🌐"
+                            if (!binding.etUrl.hasFocus()) {
+                                binding.etUrl.setText(url)
+                            }
                         }
                     }
                 }
