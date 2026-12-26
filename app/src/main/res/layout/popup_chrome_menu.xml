@@ -181,6 +181,17 @@
             android:textColor="@color/accent_cyan"
             android:textSize="15sp" />
 
+        <TextView
+            android:id="@+id/menuAskGemini"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingHorizontal="18dp"
+            android:text="✦   Ask Gemini"
+            android:textColor="@color/text_primary"
+            android:textSize="15sp" />
+
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"

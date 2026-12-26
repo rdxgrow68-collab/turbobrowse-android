@@ -135,6 +135,17 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/pageProgress" />
 
+    <!-- Chrome New Tab Home Page -->
+    <include
+        android:id="@+id/homeNtp"
+        layout="@layout/layout_home_ntp"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/pageProgress" />
+
     <!-- Floating Sniffed Media Download Button -->
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnSniffedDownload"

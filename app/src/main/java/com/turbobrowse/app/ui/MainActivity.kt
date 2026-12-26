@@ -25,6 +25,7 @@ import android.view.inputmethod.InputMethodManager
 import android.webkit.*
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.PopupWindow
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -43,7 +44,16 @@ import com.turbobrowse.app.downloader.DownloadStatus
 import com.turbobrowse.app.downloader.DownloadTask
 import com.turbobrowse.app.downloader.TurboDownloadManager
 import com.turbobrowse.app.updater.AppUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import org.xmlpull.v1.XmlPullParserFactory
+import java.io.StringReader
 import java.util.Locale
 import java.util.UUID
 
@@ -63,6 +73,9 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var downloadsAdapter: DownloadsAdapter
     private lateinit var historyAdapter: HistoryAdapter
+    private lateinit var shortcutsAdapter: ShortcutsAdapter
+    private lateinit var newsFeedAdapter: NewsFeedAdapter
+    private val shortcuts = mutableListOf<ShortcutItem>()
     private var activeDownloadFilter = "ALL"
 
     private var customView: View? = null
@@ -71,7 +84,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mobileUserAgent: String
 
     companion object {
-        private const val HOME_URL = "https://www.google.com"
+        private const val HOME_URL = "about:turbobrowse"
         private const val CHROME_DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         private val MEDIA_EXTENSIONS = listOf(
@@ -92,6 +105,7 @@ class MainActivity : AppCompatActivity() {
         mobileUserAgent = WebSettings.getDefaultUserAgent(this).replace("; wv)", ")")
         requestPermissionsIfNeeded()
         setupTabSwitcher()
+        setupHomeNtp()
         setupHistoryScreen()
         setupDownloadsScreen()
         setupControls()
@@ -424,7 +438,9 @@ class MainActivity : AppCompatActivity() {
         binding.webViewContainer.addView(tab.webView)
         binding.btnTabs.text = tabs.size.toString()
         binding.tvSiteIcon.text = if (tab.isIncognito) "🕵" else if (tab.url.startsWith("https://")) "🔒" else "🌐"
-        binding.etUrl.setText(tab.url)
+        val isHome = tab.url == HOME_URL
+        binding.homeNtp.homeNtpView.visibility = if (isHome) View.VISIBLE else View.GONE
+        binding.etUrl.setText(if (isHome) "" else tab.url)
         lastSniffedMediaUrl = null
         binding.btnSniffedDownload.visibility = View.GONE
     }
@@ -615,6 +631,10 @@ class MainActivity : AppCompatActivity() {
             popup.dismiss()
             showAddDirectLinkDialog()
         }
+        menuBinding.menuAskGemini.setOnClickListener {
+            popup.dismiss()
+            loadUrlOrSearch("https://gemini.google.com")
+        }
         menuBinding.menuShare.setOnClickListener {
             popup.dismiss()
             val url = currentWebView.url ?: return@setOnClickListener
@@ -715,6 +735,173 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Turbo Engine set to ${values[which]} threads", Toast.LENGTH_SHORT).show()
             }
             .show()
+    }
+
+    private fun setupHomeNtp() {
+        loadShortcuts()
+        shortcutsAdapter = ShortcutsAdapter(
+            onClickShortcut = { item ->
+                if (item.isAddButton) {
+                    showAddShortcutDialog()
+                } else {
+                    loadUrlOrSearch(item.url)
+                }
+            },
+            onLongClickShortcut = { item ->
+                AlertDialog.Builder(this)
+                    .setTitle("Remove shortcut")
+                    .setMessage("Remove ${item.name}?")
+                    .setPositiveButton("Remove") { _, _ ->
+                        shortcuts.removeAll { it.name == item.name && it.url == item.url }
+                        saveShortcuts()
+                        shortcutsAdapter.submitList(shortcuts)
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        )
+        binding.homeNtp.rvShortcuts.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        binding.homeNtp.rvShortcuts.adapter = shortcutsAdapter
+        shortcutsAdapter.submitList(shortcuts)
+
+        newsFeedAdapter = NewsFeedAdapter { article ->
+            loadUrlOrSearch(article.url)
+        }
+        binding.homeNtp.rvDiscoverFeed.layoutManager = LinearLayoutManager(this)
+        binding.homeNtp.rvDiscoverFeed.adapter = newsFeedAdapter
+
+        binding.homeNtp.ntpSearchBar.setOnClickListener {
+            binding.etUrl.requestFocus()
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(binding.etUrl, InputMethodManager.SHOW_IMPLICIT)
+        }
+        binding.homeNtp.btnNtpAiMode.setOnClickListener {
+            loadUrlOrSearch("https://www.google.com/search?udm=50")
+        }
+        binding.homeNtp.btnNtpIncognito.setOnClickListener {
+            createNewTab(HOME_URL, isIncognito = true)
+        }
+
+        fetchDiscoverNews()
+    }
+
+    private fun showAddShortcutDialog() {
+        val pad = (18 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        val etName = EditText(this).apply {
+            hint = "Name"
+            setSingleLine(true)
+        }
+        val etLink = EditText(this).apply {
+            hint = "URL (https://example.com)"
+            setSingleLine(true)
+        }
+        container.addView(etName)
+        container.addView(etLink)
+
+        AlertDialog.Builder(this)
+            .setTitle("Add shortcut")
+            .setView(container)
+            .setPositiveButton("Save") { _, _ ->
+                val name = etName.text.toString().trim()
+                val rawUrl = etLink.text.toString().trim()
+                if (rawUrl.isNotEmpty()) {
+                    val finalUrl = if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) rawUrl else "https://$rawUrl"
+                    val label = name.ifBlank { Uri.parse(finalUrl).host ?: "Site" }
+                    shortcuts.add(ShortcutItem(label, finalUrl))
+                    saveShortcuts()
+                    shortcutsAdapter.submitList(shortcuts)
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun saveShortcuts() {
+        val arr = JSONArray()
+        shortcuts.forEach {
+            arr.put(JSONObject().apply {
+                put("name", it.name)
+                put("url", it.url)
+            })
+        }
+        getSharedPreferences("turbobrowse_prefs", Context.MODE_PRIVATE)
+            .edit().putString("shortcuts", arr.toString()).apply()
+    }
+
+    private fun loadShortcuts() {
+        shortcuts.clear()
+        val raw = getSharedPreferences("turbobrowse_prefs", Context.MODE_PRIVATE)
+            .getString("shortcuts", null) ?: return
+        runCatching {
+            val arr = JSONArray(raw)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                shortcuts.add(ShortcutItem(o.getString("name"), o.getString("url")))
+            }
+        }
+    }
+
+    private fun fetchDiscoverNews() {
+        lifecycleScope.launch(Dispatchers.IO) {
+            val articles = runCatching {
+                val client = OkHttpClient()
+                val req = Request.Builder()
+                    .url("https://news.google.com/rss?hl=en-IN&gl=IN&ceid=IN:en")
+                    .header("User-Agent", mobileUserAgent)
+                    .build()
+                val xml = client.newCall(req).execute().use { it.body?.string() } ?: return@runCatching emptyList()
+                parseRssArticles(xml)
+            }.getOrDefault(emptyList())
+            withContext(Dispatchers.Main) {
+                if (articles.isNotEmpty()) {
+                    newsFeedAdapter.submitList(articles)
+                }
+            }
+        }
+    }
+
+    private fun parseRssArticles(xml: String): List<NewsArticle> {
+        val list = mutableListOf<NewsArticle>()
+        val factory = XmlPullParserFactory.newInstance()
+        val parser = factory.newPullParser()
+        parser.setInput(StringReader(xml))
+        var insideItem = false
+        var title = ""
+        var link = ""
+        var source = "Top News"
+        var event = parser.eventType
+        while (event != XmlPullParser.END_DOCUMENT && list.size < 18) {
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    when (parser.name) {
+                        "item" -> {
+                            insideItem = true
+                            title = ""
+                            link = ""
+                            source = "Top News"
+                        }
+                        "title" -> if (insideItem) title = parser.nextText()
+                        "link" -> if (insideItem) link = parser.nextText()
+                        "source" -> if (insideItem) source = parser.nextText()
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (parser.name == "item" && insideItem) {
+                        insideItem = false
+                        if (title.isNotBlank() && link.isNotBlank()) {
+                            list.add(NewsArticle(title.trim(), source.trim(), link.trim()))
+                        }
+                    }
+                }
+            }
+            event = parser.next()
+        }
+        return list
     }
 
     private fun hideCustomFullscreen() {
@@ -893,6 +1080,13 @@ class MainActivity : AppCompatActivity() {
     private fun loadUrlOrSearch(raw: String) {
         val trimmed = raw.replace("\n", "").replace("\r", "").trim()
         if (trimmed.isEmpty()) return
+        if (trimmed == HOME_URL) {
+            tabs.getOrNull(activeTabIndex)?.url = HOME_URL
+            binding.homeNtp.homeNtpView.visibility = View.VISIBLE
+            binding.etUrl.setText("")
+            return
+        }
+        binding.homeNtp.homeNtpView.visibility = View.GONE
         val target = when {
             trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
             trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
