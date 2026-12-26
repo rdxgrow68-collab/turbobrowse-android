@@ -112,13 +112,13 @@ object AdBlocker {
         })();
     """
 
-    // YouTube Premium-style Enhancer: Ad-Free + Background Play + Floating Miniplayer
+    // YouTube Premium-style Enhancer: Ad-Free + Background Play + 4x Speed + Jump Ahead + Queue + Continue Watching + Miniplayer
     const val YOUTUBE_ADBLOCK_JS = """
         (function() {
             if (window.__tbYtAdBlock) return;
             window.__tbYtAdBlock = true;
             try {
-                // 1. Background Playback: keep visibilityState = 'visible' when switching tabs or minimizing
+                // 1. Background Playback: keep visibilityState = 'visible' when switching tabs, minimizing, or locking screen
                 try {
                     Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
                     Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
@@ -139,9 +139,12 @@ object AdBlocker {
                     '.ytp-ad-image-overlay',
                     'ytm-mealbar-promo-renderer',
                     'ytm-upsell-dialog-renderer',
+                    'ytmusic-mealbar-promo-renderer',
                     '.ad-interrupting .video-ads'
                 ].join(',') + '{ display: none !important; }' +
-                '.tb-miniplayer { position: fixed !important; bottom: 16px !important; right: 12px !important; width: 176px !important; height: 99px !important; z-index: 999999 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 8px 28px rgba(0,0,0,0.85) !important; border: 1.5px solid #3C4043 !important; background: #000 !important; }';
+                '.tb-miniplayer { position: fixed !important; bottom: 16px !important; right: 12px !important; width: 176px !important; height: 99px !important; z-index: 999999 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 8px 28px rgba(0,0,0,0.85) !important; border: 1.5px solid #3C4043 !important; background: #000 !important; }' +
+                '#tb-yt-bar { display: flex; gap: 6px; padding: 6px 10px; background: #181818; border-bottom: 1px solid #272727; overflow-x: auto; align-items: center; font-family: sans-serif; }' +
+                '#tb-yt-bar button { background: #272727; color: #f1f1f1; border: none; border-radius: 16px; padding: 5px 11px; font-size: 12px; font-weight: 600; white-space: nowrap; }';
                 (document.head || document.documentElement).appendChild(style);
 
                 // 3. Strip adPlacements & playerAds from YouTube player JSON responses
@@ -156,7 +159,86 @@ object AdBlocker {
                     return data;
                 };
 
-                // 4. Floating Miniplayer when scrolling down on watch page
+                function getVideoId() {
+                    try { return new URLSearchParams(location.search).get('v') || ''; } catch(e) { return ''; }
+                }
+
+                // 4. Inject Premium Control Bar (4x Speed, Jump +30s, Queue, Loop, Miniplayer)
+                var speeds = [1, 1.5, 2, 3, 4];
+                var speedIdx = 0;
+                var restoredForId = '';
+
+                function ensureControlBar() {
+                    if (location.pathname.indexOf('/watch') !== 0) {
+                        var old = document.getElementById('tb-yt-bar');
+                        if (old) old.remove();
+                        return;
+                    }
+                    if (document.getElementById('tb-yt-bar')) return;
+                    var anchor = document.querySelector('#player-container-id, #player');
+                    if (!anchor || !anchor.parentNode) return;
+
+                    var bar = document.createElement('div');
+                    bar.id = 'tb-yt-bar';
+
+                    var btnSpeed = document.createElement('button');
+                    btnSpeed.textContent = '⚡ 1x';
+                    btnSpeed.onclick = function() {
+                        speedIdx = (speedIdx + 1) % speeds.length;
+                        var v = document.querySelector('video');
+                        if (v) v.playbackRate = speeds[speedIdx];
+                        btnSpeed.textContent = '⚡ ' + speeds[speedIdx] + 'x';
+                    };
+
+                    var btnJump = document.createElement('button');
+                    btnJump.textContent = '⏭ +30s';
+                    btnJump.onclick = function() {
+                        var v = document.querySelector('video');
+                        if (v && isFinite(v.duration)) v.currentTime = Math.min(v.duration - 1, v.currentTime + 30);
+                    };
+
+                    var btnLoop = document.createElement('button');
+                    btnLoop.textContent = '🔁 Loop: OFF';
+                    btnLoop.onclick = function() {
+                        var v = document.querySelector('video');
+                        if (v) {
+                            v.loop = !v.loop;
+                            btnLoop.textContent = v.loop ? '🔁 Loop: ON' : '🔁 Loop: OFF';
+                        }
+                    };
+
+                    var btnQueue = document.createElement('button');
+                    function updateQueueText() {
+                        var q = JSON.parse(localStorage.getItem('tb_yt_queue') || '[]');
+                        btnQueue.textContent = '📋 Queue (' + q.length + ')';
+                    }
+                    updateQueueText();
+                    btnQueue.onclick = function() {
+                        var u = prompt('Paste next YouTube video URL to add to Queue:');
+                        if (u && u.indexOf('http') === 0) {
+                            var q = JSON.parse(localStorage.getItem('tb_yt_queue') || '[]');
+                            q.push(u.trim());
+                            localStorage.setItem('tb_yt_queue', JSON.stringify(q));
+                            updateQueueText();
+                        }
+                    };
+
+                    var btnMini = document.createElement('button');
+                    btnMini.textContent = '📺 Mini';
+                    btnMini.onclick = function() {
+                        var p = document.querySelector('#player-container-id, #movie_player');
+                        if (p) p.classList.toggle('tb-miniplayer');
+                    };
+
+                    bar.appendChild(btnSpeed);
+                    bar.appendChild(btnJump);
+                    bar.appendChild(btnLoop);
+                    bar.appendChild(btnQueue);
+                    bar.appendChild(btnMini);
+                    anchor.parentNode.insertBefore(bar, anchor.nextSibling);
+                }
+
+                // 5. Floating Miniplayer on scroll
                 window.addEventListener('scroll', function() {
                     var player = document.querySelector('#player-container-id, #movie_player');
                     var video = document.querySelector('video');
@@ -168,8 +250,9 @@ object AdBlocker {
                     }
                 }, { passive: true });
 
-                // 5. Fast-forward & auto-skip any video ad that still appears
+                // 6. Main Loop: Ad-Skip + Continue Watching + Queue Auto-Next + Control Bar
                 setInterval(function() {
+                    ensureControlBar();
                     var player = document.querySelector('.html5-video-player');
                     var video = document.querySelector('video');
                     if (player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))) {
@@ -192,7 +275,30 @@ object AdBlocker {
                         var btn = document.querySelector(skipSelectors[i]);
                         if (btn) btn.click();
                     }
-                }, 300);
+
+                    // Continue Watching save/restore & Queue auto-next
+                    var vid = getVideoId();
+                    if (video && vid) {
+                        if (restoredForId !== vid && isFinite(video.duration) && video.duration > 20) {
+                            restoredForId = vid;
+                            var saved = parseFloat(localStorage.getItem('tb_cw_' + vid) || '0');
+                            if (saved > 10 && saved < video.duration - 15) {
+                                video.currentTime = saved;
+                            }
+                        }
+                        if (!video.paused && video.currentTime > 5) {
+                            localStorage.setItem('tb_cw_' + vid, String(Math.floor(video.currentTime)));
+                        }
+                        if (video.ended) {
+                            var q = JSON.parse(localStorage.getItem('tb_yt_queue') || '[]');
+                            if (q.length > 0) {
+                                var nextUrl = q.shift();
+                                localStorage.setItem('tb_yt_queue', JSON.stringify(q));
+                                if (nextUrl) location.href = nextUrl;
+                            }
+                        }
+                    }
+                }, 500);
             } catch(e) {}
         })();
     """
