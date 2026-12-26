@@ -68,10 +68,10 @@ class MainActivity : AppCompatActivity() {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
+    private lateinit var mobileUserAgent: String
+
     companion object {
         private const val HOME_URL = "https://www.google.com"
-        private const val CHROME_MOBILE_UA =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
         private const val CHROME_DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
         private val MEDIA_EXTENSIONS = listOf(
@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         TurboDownloadManager.init(this)
+        mobileUserAgent = WebSettings.getDefaultUserAgent(this).replace("; wv)", ")")
         requestPermissionsIfNeeded()
         setupTabSwitcher()
         setupHistoryScreen()
@@ -180,7 +181,7 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 safeBrowsingEnabled = false
             }
-            userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else CHROME_MOBILE_UA
+            userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else mobileUserAgent
         }
 
         CookieManager.getInstance().apply {
@@ -242,7 +243,10 @@ class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 if (stealthAdBlockEnabled && !url.isNullOrBlank()) {
-                    view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    val isVerify = url.contains("recaptcha") || url.contains("challenges.cloudflare.com") || url.contains("hcaptcha.com")
+                    if (!isVerify) {
+                        view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    }
                     if (url.contains("youtube.com") || url.contains("youtu.be")) {
                         view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
                     }
@@ -280,7 +284,10 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 CookieManager.getInstance().flush()
                 if (stealthAdBlockEnabled && !url.isNullOrBlank()) {
-                    view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    val isVerify = url.contains("recaptcha") || url.contains("challenges.cloudflare.com") || url.contains("hcaptcha.com")
+                    if (!isVerify) {
+                        view?.evaluateJavascript(AdBlocker.STEALTH_JS, null)
+                    }
                     if (url.contains("youtube.com") || url.contains("youtu.be")) {
                         view?.evaluateJavascript(AdBlocker.YOUTUBE_ADBLOCK_JS, null)
                     }
@@ -304,10 +311,12 @@ class MainActivity : AppCompatActivity() {
                     runCatching {
                         val intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME)
                         val fallback = intent.getStringExtra("browser_fallback_url")
-                        if (!fallback.isNullOrBlank()) {
-                            view?.loadUrl(fallback)
-                        } else {
-                            startActivity(intent)
+                        val dataUrl = intent.dataString
+                        when {
+                            !fallback.isNullOrBlank() -> view?.loadUrl(fallback)
+                            !dataUrl.isNullOrBlank() && (dataUrl.startsWith("http://") || dataUrl.startsWith("https://")) ->
+                                view?.loadUrl(dataUrl)
+                            else -> startActivity(intent)
                         }
                     }
                     return true
@@ -597,7 +606,7 @@ class MainActivity : AppCompatActivity() {
         }
         menuBinding.menuDesktopSite.setOnClickListener {
             desktopSiteEnabled = !desktopSiteEnabled
-            currentWebView.settings.userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else CHROME_MOBILE_UA
+            currentWebView.settings.userAgentString = if (desktopSiteEnabled) CHROME_DESKTOP_UA else mobileUserAgent
             popup.dismiss()
             currentWebView.reload()
         }
