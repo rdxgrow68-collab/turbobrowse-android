@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -64,6 +65,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyAdapter: HistoryAdapter
     private var activeDownloadFilter = "ALL"
 
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+
     companion object {
         private const val HOME_URL = "https://www.google.com"
         private const val CHROME_MOBILE_UA =
@@ -99,6 +103,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when {
+                    customView != null -> hideCustomFullscreen()
                     binding.tabSwitcher.tabSwitcherOverlay.visibility == View.VISIBLE -> closeTabSwitcher()
                     binding.historyScreen.historyOverlay.visibility == View.VISIBLE ->
                         binding.historyScreen.historyOverlay.visibility = View.GONE
@@ -200,6 +205,36 @@ class MainActivity : AppCompatActivity() {
                 if (!title.isNullOrBlank()) {
                     tab.title = title
                 }
+            }
+
+            override fun getDefaultVideoPoster(): Bitmap {
+                return Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+            }
+
+            override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                if (view == null) return
+                if (customView != null) {
+                    callback?.onCustomViewHidden()
+                    return
+                }
+                customView = view
+                customViewCallback = callback
+                binding.fullscreenContainer.removeAllViews()
+                binding.fullscreenContainer.addView(view)
+                binding.fullscreenContainer.visibility = View.VISIBLE
+                binding.topBar.visibility = View.GONE
+                binding.webViewContainer.visibility = View.GONE
+                requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                @Suppress("DEPRECATION")
+                window.decorView.systemUiVisibility = (
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                        or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                        or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                    )
+            }
+
+            override fun onHideCustomView() {
+                hideCustomFullscreen()
             }
         }
 
@@ -647,6 +682,20 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, "Turbo Engine set to ${values[which]} threads", Toast.LENGTH_SHORT).show()
             }
             .show()
+    }
+
+    private fun hideCustomFullscreen() {
+        if (customView == null) return
+        binding.fullscreenContainer.removeAllViews()
+        binding.fullscreenContainer.visibility = View.GONE
+        binding.topBar.visibility = View.VISIBLE
+        binding.webViewContainer.visibility = View.VISIBLE
+        customViewCallback?.onCustomViewHidden()
+        customView = null
+        customViewCallback = null
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE
     }
 
     private fun setupHistoryScreen() {
