@@ -101,22 +101,31 @@ object AdBlocker {
                 window.adBlockEnabled = false;
                 window.adblock = false;
                 window.hasAdblock = false;
+                window.google_ad_status = 1;
                 if (!window.adsbygoogle) {
                     window.adsbygoogle = { loaded: true, push: function(){} };
                 }
                 var style = document.createElement('style');
-                style.textContent = '.adsbox, .ad-banner, .pub_300x250 { min-height: 1px !important; opacity: 0.01 !important; pointer-events: none !important; }';
+                style.textContent = '.adsbox, .ad-banner, .pub_300x250, .ad-slot, .adsbygoogle { min-height: 2px !important; min-width: 2px !important; opacity: 0.01 !important; pointer-events: none !important; position: absolute !important; left: -9999px !important; }';
                 (document.head || document.documentElement).appendChild(style);
             } catch(e) {}
         })();
     """
 
-    // YouTube Ad-Blocker, Auto-Skipper & Floating Corner Miniplayer JS
+    // YouTube Premium-style Enhancer: Ad-Free + Background Play + Floating Miniplayer
     const val YOUTUBE_ADBLOCK_JS = """
         (function() {
             if (window.__tbYtAdBlock) return;
             window.__tbYtAdBlock = true;
             try {
+                // 1. Background Playback: keep visibilityState = 'visible' when switching tabs or minimizing
+                try {
+                    Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                    Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                    document.addEventListener('visibilitychange', function(e) { e.stopImmediatePropagation(); }, true);
+                } catch(e) {}
+
+                // 2. Hide all ad banners, promoted cards, and "Open App" / Premium nags
                 var style = document.createElement('style');
                 style.textContent = [
                     'ytm-promoted-sparkles-web-renderer',
@@ -130,13 +139,12 @@ object AdBlocker {
                     '.ytp-ad-image-overlay',
                     'ytm-mealbar-promo-renderer',
                     'ytm-upsell-dialog-renderer',
-                    '.ytm-autonav-bar',
                     '.ad-interrupting .video-ads'
                 ].join(',') + '{ display: none !important; }' +
                 '.tb-miniplayer { position: fixed !important; bottom: 16px !important; right: 12px !important; width: 176px !important; height: 99px !important; z-index: 999999 !important; border-radius: 12px !important; overflow: hidden !important; box-shadow: 0 8px 28px rgba(0,0,0,0.85) !important; border: 1.5px solid #3C4043 !important; background: #000 !important; }';
                 (document.head || document.documentElement).appendChild(style);
 
-                // Strip adPlacements & playerAds from YouTube player JSON responses
+                // 3. Strip adPlacements & playerAds from YouTube player JSON responses
                 var origParse = JSON.parse;
                 JSON.parse = function(text, reviver) {
                     var data = origParse.call(this, text, reviver);
@@ -148,7 +156,7 @@ object AdBlocker {
                     return data;
                 };
 
-                // Floating Miniplayer when scrolling down on watch page
+                // 4. Floating Miniplayer when scrolling down on watch page
                 window.addEventListener('scroll', function() {
                     var player = document.querySelector('#player-container-id, #movie_player');
                     var video = document.querySelector('video');
@@ -160,7 +168,7 @@ object AdBlocker {
                     }
                 }, { passive: true });
 
-                // Fast-forward & auto-skip any video ad that still appears
+                // 5. Fast-forward & auto-skip any video ad that still appears
                 setInterval(function() {
                     var player = document.querySelector('.html5-video-player');
                     var video = document.querySelector('video');
@@ -191,7 +199,6 @@ object AdBlocker {
 
     fun isAdRequest(url: String): Boolean {
         val lower = url.lowercase()
-        // YouTube specific ad endpoints
         if (lower.contains("youtube.com/api/stats/ads") ||
             lower.contains("youtube.com/pagead/") ||
             lower.contains("youtube.com/ptracking") ||
@@ -214,17 +221,27 @@ object AdBlocker {
 
     fun stealthResponse(url: String): WebResourceResponse {
         val cleanPath = url.substringBefore('?').lowercase()
+        val headers = mapOf(
+            "Access-Control-Allow-Origin" to "*",
+            "Cache-Control" to "public, max-age=3600"
+        )
         return if (cleanPath.endsWith(".js") || cleanPath.contains("ad") || cleanPath.contains("script")) {
             WebResourceResponse(
                 "application/javascript",
                 "utf-8",
-                ByteArrayInputStream("/* ok */".toByteArray())
+                200,
+                "OK",
+                headers,
+                ByteArrayInputStream("window.adsbygoogle = window.adsbygoogle || []; window.canRunAds = true;".toByteArray())
             )
         } else {
             WebResourceResponse(
                 "text/plain",
                 "utf-8",
-                ByteArrayInputStream(ByteArray(0))
+                200,
+                "OK",
+                headers,
+                ByteArrayInputStream("/* ok */".toByteArray())
             )
         }
     }
